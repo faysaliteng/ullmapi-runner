@@ -114,7 +114,9 @@ async function launch(start: { url: string; run_id: string; token: string }) {
       "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
       "--read-only", "--tmpfs", "/tmp:rw,nosuid,nodev,size=1g,mode=1777",
       "-v", `${disk}/work:/work`, "-v", `${disk}/home:/home/task`,
-      "--memory", "2048m", "--memory-swap", "2048m", "--cpus", "1", "--pids-limit", "512",
+      "--memory", "1536m", "--memory-swap", "1536m", "--cpus", "1", "--pids-limit", "512",
+      // If the machine runs short of memory, the kernel stops a task, never the runner or Docker.
+      "--oom-score-adj", "500",
       ...lxcfsMounts(),
       "-e", "HOME=/tmp", "-e", "TASK_HOME=/home/task", "-e", `SESSION_JSON=${JSON.stringify(start)}`,
       // Offered, never applied: commands go direct unless they use it (runner.ts commandEnv).
