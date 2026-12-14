@@ -12,7 +12,9 @@ MEM_GB=$(awk '/MemTotal/ {print int($2/1048576)}' /proc/meminfo)
 DEFAULT_SLOTS=$(( MEM_GB / 3 )); CORES=$(nproc)
 [ "$DEFAULT_SLOTS" -gt "$CORES" ] && DEFAULT_SLOTS=$CORES
 [ "$DEFAULT_SLOTS" -lt 1 ] && DEFAULT_SLOTS=1
-SLOTS=${NODE_SLOTS:-$DEFAULT_SLOTS}
+# Keeps a slot count set by hand in the env file on re-runs.
+SLOTS=${NODE_SLOTS:-$(sed -n 's/^NODE_SLOTS=//p' /etc/ullmapi-node.env 2>/dev/null)}
+SLOTS=${SLOTS:-$DEFAULT_SLOTS}
 # PROXY_MODE=on: tasks go out through free proxies from the pool. Keeps the current setting on re-runs.
 PROXY_MODE=${PROXY_MODE:-$(sed -n 's/^PROXY_MODE=//p' /etc/ullmapi-node.env 2>/dev/null)}
 [ "$PROXY_MODE" = on ] || PROXY_MODE=off
@@ -21,6 +23,8 @@ command -v apt-get >/dev/null || { echo "This installer supports Debian and Ubun
 echo "== packages"
 apt-get update -q
 DEBIAN_FRONTEND=noninteractive apt-get install -y -q git iptables ca-certificates curl xz-utils
+# On a Proxmox/KVM VM, the guest agent lets the host see the VM is alive (used by the Proxmox doctor).
+[ "$(systemd-detect-virt 2>/dev/null)" = kvm ] && DEBIAN_FRONTEND=noninteractive apt-get install -y -q qemu-guest-agent
 # Keep an existing Docker (docker-ce) as it is; docker.io would conflict with it.
 command -v docker >/dev/null || DEBIAN_FRONTEND=noninteractive apt-get install -y -q docker.io
 systemctl enable --now docker >/dev/null 2>&1 || true
@@ -74,6 +78,8 @@ Description=ullmapi Computer node (runs Computer tasks in locked-down containers
 After=docker.service network-online.target
 Requires=docker.service
 Wants=network-online.target
+# Never give up restarting (systemd stops after 5 quick failures by default).
+StartLimitIntervalSec=0
 
 [Service]
 EnvironmentFile=/etc/ullmapi-node.env
@@ -93,6 +99,8 @@ cat > /etc/systemd/system/ullmapi-proxies.service <<UNIT
 Description=ullmapi free-proxy pool for Computer tasks (harvests public lists, keeps the fast working ones)
 After=network-online.target
 Wants=network-online.target
+# Never give up restarting (systemd stops after 5 quick failures by default).
+StartLimitIntervalSec=0
 
 [Service]
 DynamicUser=yes
@@ -108,7 +116,32 @@ Nice=10
 [Install]
 WantedBy=multi-user.target
 UNIT
+
+echo "== doctor: checks this node every 2 minutes and repairs what it can"
+install -m 755 $DIR/node-doctor.sh /usr/local/sbin/ullmapi-node-doctor
+cat > /etc/systemd/system/ullmapi-doctor.service <<'UNIT'
+[Unit]
+Description=ullmapi node doctor (checks and repairs this Computer node)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/ullmapi-node-doctor
+TimeoutStartSec=15min
+UNIT
+cat > /etc/systemd/system/ullmapi-doctor.timer <<'UNIT'
+[Unit]
+Description=Run the ullmapi node doctor every 2 minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=2min
+AccuracySec=15s
+
+[Install]
+WantedBy=timers.target
+UNIT
 systemctl daemon-reload
+systemctl enable -q --now ullmapi-doctor.timer
 if [ "$PROXY_MODE" = on ]; then
   systemctl enable -q ullmapi-proxies
   systemctl restart ullmapi-proxies

@@ -63,3 +63,18 @@ test("pickProxy returns null for an empty pool and a healthy proxy otherwise", (
   const pool = applyChecks(emptyPool(), [{ addr: "1.1.1.1:80", ok: true, ms: 1 }], 0);
   assert.equal(pickProxy(pool, () => 0.99), "1.1.1.1:80");
 });
+
+test("commandEnv gives commands the task's proxy but leaves the runner's own environment direct", async () => {
+  const { commandEnv } = await import("./runner.ts");
+  process.env.TASK_PROXY = "http://9.9.9.9:8080";
+  try {
+    const env = commandEnv();
+    for (const k of ["http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY"]) assert.equal(env[k], "http://9.9.9.9:8080");
+    assert.equal(env.TASK_PROXY, undefined);
+    assert.equal(env.HOME, "/tmp");
+    assert.equal(process.env.HTTPS_PROXY, undefined, "the runner's own fetch must not use the proxy");
+  } finally {
+    delete process.env.TASK_PROXY;
+  }
+  assert.equal(commandEnv().HTTPS_PROXY, undefined, "no proxy set: commands go direct");
+});

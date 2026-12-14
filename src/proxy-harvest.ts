@@ -27,6 +27,7 @@ const SOURCES = [
 /** Cloudflare's trace page: tiny, HTTPS, and tells us which IP the request came from. */
 const CHECK_URL = "https://www.cloudflare.com/cdn-cgi/trace";
 const CHECK_TIMEOUT_S = 8;
+const BROWSER_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 /** Parallel checks. Mobile routers have small connection tables; more than this can knock the link over. */
 const CONCURRENCY = Number(process.env.PROXY_CHECK_CONCURRENCY || 150);
 const HARVEST_EVERY_MS = 3 * 3600_000;
@@ -46,8 +47,9 @@ const exitIp = (trace: string) => /^ip=(.+)$/m.exec(trace)?.[1]?.trim() ?? "";
 
 async function check(addr: string, myIp: string): Promise<CheckResult> {
   const started = Date.now();
-  // No -k: a proxy that breaks TLS fails here.
-  const r = await curl(["--proxy", `http://${addr}`, CHECK_URL]);
+  // No -k: a proxy that breaks TLS fails here. Look like a browser (User-Agent, TLS 1.3): some proxies pass
+  // plain curl but drop browser and Python traffic, which is what tasks actually send.
+  const r = await curl(["--proxy", `http://${addr}`, "--tlsv1.3", "-A", BROWSER_UA, "--proxy-header", `User-Agent: ${BROWSER_UA}`, CHECK_URL]);
   const ip = exitIp(r.out);
   return r.ok && ip && ip !== myIp ? { addr, ok: true, ms: Date.now() - started } : { addr, ok: false };
 }

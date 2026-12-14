@@ -28,7 +28,7 @@ const IDLE_LIMIT_MS = 10 * 60_000;
  * Chromium all read these variables. The runner's own polling never uses it, so a dead proxy
  * cannot end the session. Commands can `unset` them to go direct.
  */
-function commandEnv(): NodeJS.ProcessEnv {
+export function commandEnv(): NodeJS.ProcessEnv {
   const { TASK_PROXY: proxy, ...env } = process.env;
   if (!proxy) return { ...env, HOME: "/tmp" };
   const noProxy = "localhost,127.0.0.1";
