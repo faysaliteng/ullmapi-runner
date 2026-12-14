@@ -1,6 +1,6 @@
 #!/bin/sh
 # Turns a Debian/Ubuntu machine (or VM) into an ullmapi Computer node. Run as root:
-#   curl -fsSL https://raw.githubusercontent.com/faysaliteng/ullmapi-runner/main/install-node.sh | NODE_TOKEN=... sh
+#   curl -fsSL https://raw.githubusercontent.com/faysaliteng/ullmapi-runner/main/install-node.sh | sudo env NODE_TOKEN=... sh
 # Optional: NODE_SLOTS (tasks at once; default: one per 3 GB of RAM, at most one per CPU core).
 # Safe to run again to update.
 set -e
@@ -14,9 +14,23 @@ DEFAULT_SLOTS=$(( MEM_GB / 3 )); CORES=$(nproc)
 [ "$DEFAULT_SLOTS" -lt 1 ] && DEFAULT_SLOTS=1
 SLOTS=${NODE_SLOTS:-$DEFAULT_SLOTS}
 
+command -v apt-get >/dev/null || { echo "This installer supports Debian and Ubuntu."; exit 1; }
 echo "== packages"
 apt-get update -q
-DEBIAN_FRONTEND=noninteractive apt-get install -y -q docker.io git nodejs npm iptables ca-certificates curl
+DEBIAN_FRONTEND=noninteractive apt-get install -y -q git iptables ca-certificates curl xz-utils
+# Keep an existing Docker (docker-ce) as it is; docker.io would conflict with it.
+command -v docker >/dev/null || DEBIAN_FRONTEND=noninteractive apt-get install -y -q docker.io
+systemctl enable --now docker >/dev/null 2>&1 || true
+
+# Older Ubuntu/Debian ship Node 12-18; the runner needs 20+. A private copy leaves the system one alone.
+NODE_DIR=/opt/ullmapi-node
+NODE_VERSION=v22.12.0
+if [ ! -x $NODE_DIR/bin/node ] || [ "$($NODE_DIR/bin/node -v)" != "$NODE_VERSION" ]; then
+  case "$(uname -m)" in x86_64) ARCH=x64 ;; aarch64) ARCH=arm64 ;; *) echo "Unsupported CPU: $(uname -m)"; exit 1 ;; esac
+  rm -rf $NODE_DIR && mkdir -p $NODE_DIR
+  curl -fsSL https://nodejs.org/dist/$NODE_VERSION/node-$NODE_VERSION-linux-$ARCH.tar.xz | tar -xJ --strip-components=1 -C $NODE_DIR
+fi
+export PATH=$NODE_DIR/bin:$PATH
 
 echo "== runner code"
 if [ -d $DIR/.git ]; then git -C $DIR pull -q; else git clone -q $REPO $DIR; fi
@@ -61,7 +75,8 @@ Wants=network-online.target
 EnvironmentFile=/etc/ullmapi-node.env
 ExecStartPre=/usr/local/sbin/ullmapi-node-fw.sh
 WorkingDirectory=$DIR
-ExecStart=$DIR/node_modules/.bin/tsx $DIR/src/node.ts
+Environment=PATH=$NODE_DIR/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+ExecStart=$NODE_DIR/bin/node $DIR/node_modules/.bin/tsx $DIR/src/node.ts
 Restart=always
 RestartSec=5
 
