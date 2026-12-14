@@ -8,6 +8,10 @@ Install on Debian or Ubuntu, as root, with the token from the ullmapi Computer p
     curl -fsSL https://raw.githubusercontent.com/faysaliteng/ullmapi-runner/main/install-node.sh | sudo env NODE_TOKEN=... sh
 
 Each task runs in its own locked-down container on a network that reaches the internet only.
+
+Real browser: when a task needs one, `akron-browser <tool> '<json>'` (src/browser.ts) starts Xvfb and Chromium with the
+[Akron Browser Bot](https://github.com/faysaliteng/akron-browser-bot) extension inside that task's container and calls
+the extension's tools over its local bridge (127.0.0.1:8766). It has the task's network, and it ends with the task.
 Logs: `journalctl -u ullmapi-node -f`.
 
 Free proxies (optional): install with `PROXY_MODE=on` (or set it in `/etc/ullmapi-node.env` and re-run the

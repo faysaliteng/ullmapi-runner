@@ -103,7 +103,8 @@ async function launch(start: { url: string; run_id: string; token: string }) {
   const child = spawn(
     "docker",
     [
-      "run", "--rm", "--name", name,
+      // --init reaps the processes a task leaves behind (the browser's, src/browser.ts) so they never fill --pids-limit.
+      "run", "--rm", "--init", "--name", name,
       "--network", "ullnode", "--dns", "1.1.1.1", "--dns", "8.8.8.8", "--hostname", "computer",
       "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
       "--read-only", "--tmpfs", "/tmp:rw,nosuid,nodev,size=1g,mode=1777",
