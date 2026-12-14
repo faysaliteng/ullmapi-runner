@@ -1,11 +1,11 @@
 # ullmapi-runner
 
-Runs ullmapi "Computer" tasks on Render Workflows. Each task run starts a fresh instance, connects out
-to ullmapi, runs the commands it is given in `/work`, and returns output plus the files they made.
+Runs ullmapi "Computer" tasks on a machine that stays connected: our own servers, or a user's own
+laptop or VPS. The machine only connects out to ullmapi, so it needs no open ports.
 
-Node mode (a machine that stays connected, e.g. an office laptop or a customer server): see
-`install-node.sh`. Each task runs in its own container on a firewalled network.
+Install on Debian or Ubuntu, as root, with the token from the ullmapi Computer page:
 
-Render setup (per account): New > Workflow, connect this repo, Language **Docker**, Start Command
-`npm start`, plan flex. The task slug is `<workflow-slug>/computer`. Create an API key and add
-`<task-slug>|<api-key>` to `RENDER_RUNNERS` (comma-separated) in `/etc/ullmapi/env` on the server.
+    curl -fsSL https://raw.githubusercontent.com/faysaliteng/ullmapi-runner/main/install-node.sh | sudo env NODE_TOKEN=... sh
+
+Each task runs in its own locked-down container on a network that reaches the internet only.
+Logs: `journalctl -u ullmapi-node -f`.

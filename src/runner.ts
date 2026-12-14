@@ -1,5 +1,5 @@
 // Asks ullmapi for commands, runs them in /work, sends back output and the files they made.
-// It only ever connects out, so it works where nothing can connect in (Render runs, home servers).
+// It only ever connects out, so it works where nothing can connect in (home machines, servers behind NAT).
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";

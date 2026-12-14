@@ -1,5 +1,5 @@
-# ullmapi Computer runner for Render Workflows: the same tools as the VPS sandbox, plus Node for the runner.
-# Render builds this from the repo (Dashboard: Language = Docker, Start Command = npm start).
+# One ullmapi Computer task: the same tools as the VPS sandbox, plus Node for the runner.
+# install-node.sh builds this on each node; node.ts starts one container per task (src/session.ts).
 FROM node:22-bookworm-slim
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
@@ -15,4 +15,4 @@ COPY src ./src
 RUN mkdir -p /work && chown node:node /work
 USER node
 ENV LANG=C.UTF-8 PYTHONDONTWRITEBYTECODE=1 WORK_DIR=/work
-CMD ["npm", "start"]
+CMD ["node_modules/.bin/tsx", "src/session.ts"]

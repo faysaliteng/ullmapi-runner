@@ -3,11 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "tsx src/main.ts",
-    "node": "tsx src/node.ts"
+    "start": "tsx src/node.ts"
   },
   "dependencies": {
-    "@renderinc/sdk": "^1.15.0",
     "tsx": "^4.20.0"
   }
 }
