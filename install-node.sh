@@ -4,6 +4,7 @@
 # Optional: NODE_SLOTS (tasks at once; default: one per 3 GB of RAM, at most one per CPU core).
 # Safe to run again to update.
 set -e
+trap '[ $? = 0 ] || echo "== Install stopped at an error (see above). Fix it and run the same command again."' EXIT
 [ "$(id -u)" = 0 ] || { echo "Run as root."; exit 1; }
 [ ${#NODE_TOKEN} -ge 32 ] || { echo "Set NODE_TOKEN (from the ullmapi server)."; exit 1; }
 REPO=https://github.com/faysaliteng/ullmapi-runner.git
@@ -13,10 +14,10 @@ DEFAULT_SLOTS=$(( MEM_GB / 3 )); CORES=$(nproc)
 [ "$DEFAULT_SLOTS" -gt "$CORES" ] && DEFAULT_SLOTS=$CORES
 [ "$DEFAULT_SLOTS" -lt 1 ] && DEFAULT_SLOTS=1
 # Keeps a slot count set by hand in the env file on re-runs.
-SLOTS=${NODE_SLOTS:-$(sed -n 's/^NODE_SLOTS=//p' /etc/ullmapi-node.env 2>/dev/null)}
+SLOTS=${NODE_SLOTS:-$(sed -n 's/^NODE_SLOTS=//p' /etc/ullmapi-node.env 2>/dev/null || true)}
 SLOTS=${SLOTS:-$DEFAULT_SLOTS}
 # PROXY_MODE=on: tasks go out through free proxies from the pool. Keeps the current setting on re-runs.
-PROXY_MODE=${PROXY_MODE:-$(sed -n 's/^PROXY_MODE=//p' /etc/ullmapi-node.env 2>/dev/null)}
+PROXY_MODE=${PROXY_MODE:-$(sed -n 's/^PROXY_MODE=//p' /etc/ullmapi-node.env 2>/dev/null || true)}
 [ "$PROXY_MODE" = on ] || PROXY_MODE=off
 
 command -v apt-get >/dev/null || { echo "This installer supports Debian and Ubuntu."; exit 1; }
