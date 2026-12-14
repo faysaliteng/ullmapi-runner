@@ -23,6 +23,18 @@ const FILES_TOTAL_CAP = 8_000_000;
 /** Ends the session if ullmapi stops sending work (the task was closed or the server went away). */
 const IDLE_LIMIT_MS = 10 * 60_000;
 
+/**
+ * The task's proxy (node.ts, from the free-proxy pool), for commands only: curl, wget, Python and
+ * Chromium all read these variables. The runner's own polling never uses it, so a dead proxy
+ * cannot end the session. Commands can `unset` them to go direct.
+ */
+function commandEnv(): NodeJS.ProcessEnv {
+  const { TASK_PROXY: proxy, ...env } = process.env;
+  if (!proxy) return { ...env, HOME: "/tmp" };
+  const noProxy = "localhost,127.0.0.1";
+  return { ...env, HOME: "/tmp", http_proxy: proxy, https_proxy: proxy, HTTP_PROXY: proxy, HTTPS_PROXY: proxy, no_proxy: noProxy, NO_PROXY: noProxy };
+}
+
 export async function runSession(input: SessionInput): Promise<{ jobs: number; reason: string }> {
   const base = new URL(input.url);
   if (base.protocol !== "https:" && base.hostname !== "localhost" && base.hostname !== "127.0.0.1") throw new Error("url must be https");
@@ -71,7 +83,7 @@ async function runJob(job: Job) {
 
 function exec(command: string, timeoutMs: number): Promise<{ exitCode: number; output: string; timedOut: boolean; truncated: boolean }> {
   return new Promise((resolve) => {
-    const child = spawn("bash", ["-c", command], { cwd: WORK, detached: true, env: { ...process.env, HOME: "/tmp" } });
+    const child = spawn("bash", ["-c", command], { cwd: WORK, detached: true, env: commandEnv() });
     let output = "";
     let truncated = false;
     let timedOut = false;

@@ -13,6 +13,9 @@ DEFAULT_SLOTS=$(( MEM_GB / 3 )); CORES=$(nproc)
 [ "$DEFAULT_SLOTS" -gt "$CORES" ] && DEFAULT_SLOTS=$CORES
 [ "$DEFAULT_SLOTS" -lt 1 ] && DEFAULT_SLOTS=1
 SLOTS=${NODE_SLOTS:-$DEFAULT_SLOTS}
+# PROXY_MODE=on: tasks go out through free proxies from the pool. Keeps the current setting on re-runs.
+PROXY_MODE=${PROXY_MODE:-$(sed -n 's/^PROXY_MODE=//p' /etc/ullmapi-node.env 2>/dev/null)}
+[ "$PROXY_MODE" = on ] || PROXY_MODE=off
 
 command -v apt-get >/dev/null || { echo "This installer supports Debian and Ubuntu."; exit 1; }
 echo "== packages"
@@ -61,6 +64,7 @@ cat > /etc/ullmapi-node.env <<ENV
 ULLMAPI_URL=${ULLMAPI_URL:-https://ullmapi.online}
 NODE_TOKEN=$NODE_TOKEN
 NODE_SLOTS=$SLOTS
+PROXY_MODE=$PROXY_MODE
 ENV
 umask 022
 
@@ -83,9 +87,36 @@ RestartSec=5
 [Install]
 WantedBy=multi-user.target
 UNIT
+
+cat > /etc/systemd/system/ullmapi-proxies.service <<UNIT
+[Unit]
+Description=ullmapi free-proxy pool for Computer tasks (harvests public lists, keeps the fast working ones)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+DynamicUser=yes
+StateDirectory=ullmapi-proxies
+Environment=PROXY_POOL_FILE=/var/lib/ullmapi-proxies/pool.json
+WorkingDirectory=$DIR
+Environment=PATH=$NODE_DIR/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=$NODE_DIR/bin/node $DIR/node_modules/.bin/tsx $DIR/src/proxy-harvest.ts
+Restart=always
+RestartSec=30
+Nice=10
+
+[Install]
+WantedBy=multi-user.target
+UNIT
 systemctl daemon-reload
+if [ "$PROXY_MODE" = on ]; then
+  systemctl enable -q ullmapi-proxies
+  systemctl restart ullmapi-proxies
+else
+  systemctl disable -q --now ullmapi-proxies 2>/dev/null || true
+fi
 systemctl enable -q ullmapi-node
 systemctl restart ullmapi-node
 sleep 3
 systemctl --no-pager -n 5 status ullmapi-node | tail -5
-echo "== done: $SLOTS tasks at once. Logs: journalctl -u ullmapi-node -f"
+echo "== done: $SLOTS tasks at once, proxies $PROXY_MODE. Logs: journalctl -u ullmapi-node -f (proxies: -u ullmapi-proxies)"

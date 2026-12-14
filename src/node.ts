@@ -2,6 +2,7 @@
 // Computer tasks. Each task gets its own locked-down container on the "ullnode" network, which the
 // install script firewalls to internet-only. Runs as a systemd service (see install-node.sh).
 import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { pickProxy, readPool } from "./proxy-pool.ts";
 
 const BASE = process.env.ULLMAPI_URL || "https://ullmapi.online";
 const TOKEN = process.env.NODE_TOKEN ?? "";
@@ -10,6 +11,8 @@ const IMAGE = process.env.RUNNER_IMAGE || "ullmapi-runner";
 /** Longer than any task may run on the server, so the server always ends it first. */
 const MAX_TASK_MS = 65 * 60_000;
 const PREFIX = "ulln-";
+/** "on": each task's commands go out through a free proxy from the pool (proxy-harvest.ts), if it has one. */
+const PROXY_MODE = process.env.PROXY_MODE === "on";
 
 if (TOKEN.length < 32) {
   console.error("NODE_TOKEN is missing or too short.");
@@ -33,6 +36,7 @@ async function removeLeftovers() {
 function launch(start: { url: string; run_id: string; token: string }) {
   if (!/^[a-z0-9]{8,40}$/.test(start.run_id) || running.has(start.run_id)) return;
   const name = `${PREFIX}${start.run_id}`;
+  const proxy = PROXY_MODE ? pickProxy(readPool()) : null;
   const child = spawn(
     "docker",
     [
@@ -42,6 +46,8 @@ function launch(start: { url: string; run_id: string; token: string }) {
       "--read-only", "--tmpfs", "/tmp:rw,nosuid,nodev,size=256m,mode=1777", "--tmpfs", "/work:rw,nosuid,nodev,size=512m,mode=1777",
       "--memory", "1536m", "--memory-swap", "1536m", "--cpus", "1", "--pids-limit", "512",
       "-e", "HOME=/tmp", "-e", `SESSION_JSON=${JSON.stringify(start)}`,
+      // Not HTTP_PROXY: the session's own link to ullmapi must stay direct (runner.ts sets it for commands only).
+      ...(proxy ? ["-e", `TASK_PROXY=http://${proxy}`] : []),
       IMAGE, "node_modules/.bin/tsx", "src/session.ts",
     ],
     { stdio: ["ignore", "inherit", "inherit"] }
@@ -52,7 +58,7 @@ function launch(start: { url: string; run_id: string; token: string }) {
     clearTimeout(timer);
     running.delete(start.run_id);
   });
-  console.log(`started ${start.run_id} (${running.size}/${SLOTS} busy)`);
+  console.log(`started ${start.run_id} (${running.size}/${SLOTS} busy)${proxy ? ` via proxy ${proxy}` : ""}`);
 }
 
 async function main() {

@@ -1,0 +1,65 @@
+// Run: npx tsx --test src/proxy-pool.test.ts
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { DEAD_MS, MAX_FAILS, applyChecks, emptyPool, newCandidates, parseProxies, pickProxy } from "./proxy-pool.ts";
+
+test("parseProxies reads every list format and drops private, bad and duplicate entries", () => {
+  const text = [
+    "1.2.3.4:8080",
+    "http://5.6.7.8:3128",
+    "9.9.9.9:80:US",
+    "1.2.3.4:8080", // duplicate
+    "192.168.1.5:8080", // private
+    "10.0.0.1:80", // private
+    "100.64.1.1:80", // CGNAT
+    "127.0.0.1:8080", // loopback
+    "300.1.1.1:80", // bad octet
+    "8.8.8.8:99999", // bad port
+    "11.22.33.44:123456", // too many port digits
+  ].join("\n");
+  assert.deepEqual(parseProxies(text).sort(), ["1.2.3.4:8080", "5.6.7.8:3128", "9.9.9.9:80"]);
+});
+
+test("applyChecks adds passing proxies fastest first and remembers failures", () => {
+  const pool = applyChecks(
+    emptyPool(),
+    [
+      { addr: "1.1.1.1:80", ok: true, ms: 900 },
+      { addr: "2.2.2.2:80", ok: true, ms: 300 },
+      { addr: "3.3.3.3:80", ok: false },
+    ],
+    1000
+  );
+  assert.deepEqual(pool.proxies.map((p) => p.addr), ["2.2.2.2:80", "1.1.1.1:80"]);
+  assert.equal(pool.dead["3.3.3.3:80"], 1000);
+});
+
+test(`a pool proxy is dropped after ${MAX_FAILS} failed checks in a row and kept before that`, () => {
+  let pool = applyChecks(emptyPool(), [{ addr: "1.1.1.1:80", ok: true, ms: 500 }], 0);
+  for (let i = 1; i < MAX_FAILS; i++) pool = applyChecks(pool, [{ addr: "1.1.1.1:80", ok: false }], i);
+  assert.equal(pool.proxies.length, 1);
+  assert.equal(pickProxy(pool), null, "a proxy that just failed is not handed to tasks");
+  pool = applyChecks(pool, [{ addr: "1.1.1.1:80", ok: false }], MAX_FAILS);
+  assert.equal(pool.proxies.length, 0);
+});
+
+test("newCandidates skips proxies already pooled or recently dead, and retries old dead ones", () => {
+  const pool = { ...applyChecks(emptyPool(), [{ addr: "1.1.1.1:80", ok: true, ms: 1 }], 0), dead: { "2.2.2.2:80": 0 } };
+  assert.deepEqual(newCandidates(pool, ["1.1.1.1:80", "2.2.2.2:80", "3.3.3.3:80"], 10), ["3.3.3.3:80"]);
+  assert.deepEqual(newCandidates(pool, ["2.2.2.2:80"], DEAD_MS + 1), ["2.2.2.2:80"]);
+});
+
+test("a 150k-entry harvest parses and filters without overflowing the stack", () => {
+  const text = Array.from({ length: 150_000 }, (_, i) => `${1 + (i >> 16)}.${(i >> 8) & 255}.${i & 255}.9:8080`).join("\n");
+  const harvested = parseProxies(text);
+  assert.equal(harvested.length, 150_000);
+  assert.equal(newCandidates(emptyPool(), harvested, Date.now()).length, 150_000);
+  const results = harvested.map((addr) => ({ addr, ok: false as const }));
+  assert.equal(Object.keys(applyChecks(emptyPool(), results, 1).dead).length, 150_000);
+});
+
+test("pickProxy returns null for an empty pool and a healthy proxy otherwise", () => {
+  assert.equal(pickProxy(emptyPool()), null);
+  const pool = applyChecks(emptyPool(), [{ addr: "1.1.1.1:80", ok: true, ms: 1 }], 0);
+  assert.equal(pickProxy(pool, () => 0.99), "1.1.1.1:80");
+});

@@ -9,3 +9,9 @@ Install on Debian or Ubuntu, as root, with the token from the ullmapi Computer p
 
 Each task runs in its own locked-down container on a network that reaches the internet only.
 Logs: `journalctl -u ullmapi-node -f`.
+
+Free proxies (optional): install with `PROXY_MODE=on` (or set it in `/etc/ullmapi-node.env` and re-run the
+installer). The `ullmapi-proxies` service harvests public proxy lists every 3 hours, re-checks its pool every
+10 minutes, and keeps the 200 fastest that carry HTTPS with a valid certificate. Each task's commands then go
+out through one of them; the runner's own link to ullmapi stays direct. Logs: `journalctl -u ullmapi-proxies -f`.
+Free proxies can see which sites a task visits and can alter plain-HTTP pages: don't log in to accounts through them.
