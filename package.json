@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "tsx src/main.ts"
+    "start": "tsx src/main.ts",
+    "node": "tsx src/node.ts"
   },
   "dependencies": {
     "@renderinc/sdk": "^1.15.0",
