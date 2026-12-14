@@ -64,6 +64,27 @@ test("pickProxy returns null for an empty pool and a healthy proxy otherwise", (
   assert.equal(pickProxy(pool, () => 0.99), "1.1.1.1:80");
 });
 
+test("only files a command made or changed are sent back, even right after the last command", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), "runner-work-"));
+  process.env.WORK_DIR = work;
+  const { snapshot, changedFiles } = await import(`./runner.ts?work=${Date.now()}`);
+  try {
+    fs.writeFileSync(path.join(work, "old.txt"), "old");
+    fs.mkdirSync(path.join(work, "node_modules"));
+    const before = snapshot();
+    fs.writeFileSync(path.join(work, "new.txt"), "new");
+    fs.writeFileSync(path.join(work, "node_modules", "pkg.js"), "x");
+    assert.deepEqual(changedFiles(before).map((f: { path: string }) => f.path), ["new.txt"]);
+    assert.deepEqual(changedFiles(snapshot()), [], "nothing changed: nothing sent, however soon after");
+  } finally {
+    delete process.env.WORK_DIR;
+    fs.rmSync(work, { recursive: true, force: true });
+  }
+});
+
 test("a result the server refused is sent again without its files, with a note for the model", async () => {
   const { withoutFiles } = await import("./runner.ts");
   const r = withoutFiles({ id: "j", output: "done", files: [{ path: "a", b64: "eA==" }] }) as { files: unknown[]; output: string; id: string };

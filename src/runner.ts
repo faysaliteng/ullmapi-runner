@@ -124,9 +124,10 @@ export function restoreFiles(files: NonNullable<Job["files"]>, work = WORK): num
 
 async function runJob(job: Job) {
   if (job.files?.length) restoreFiles(job.files);
+  const before = snapshot();
   const startedAt = Date.now();
   const { exitCode, output, timedOut, truncated } = await exec(job.command, Math.max(1, Math.min(job.timeout, 600)) * 1000);
-  return { id: job.id, exit_code: exitCode, output, timed_out: timedOut, truncated, duration_ms: Date.now() - startedAt, files: changedFiles(startedAt - 1000) };
+  return { id: job.id, exit_code: exitCode, output, timed_out: timedOut, truncated, duration_ms: Date.now() - startedAt, files: changedFiles(before) };
 }
 
 function exec(command: string, timeoutMs: number): Promise<{ exitCode: number; output: string; timedOut: boolean; truncated: boolean }> {
@@ -160,28 +161,43 @@ function exec(command: string, timeoutMs: number): Promise<{ exitCode: number; o
   });
 }
 
-/** Files in /work written since the command started, as base64, within the size caps. */
-function changedFiles(since: number): { path: string; b64: string }[] {
+/** Calls visit(full path, stat) for the files in /work, skipping package folders. Stops when visit returns false. */
+function walkWork(visit: (full: string, st: fs.Stats) => boolean, dir = WORK, depth = 0): boolean {
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return true;
+  }
+  for (const e of entries) {
+    const full = path.join(dir, e.name);
+    if (e.isDirectory() && depth < 5 && !SKIPPED_DIRS.has(e.name) && !walkWork(visit, full, depth + 1)) return false;
+    if (!e.isFile()) continue;
+    try {
+      if (!visit(full, fs.statSync(full))) return false;
+    } catch {
+      // deleted while we looked
+    }
+  }
+  return true;
+}
+
+/** Each file's time and size before a command, so only what it changed is sent back. */
+export function snapshot(): Map<string, string> {
+  const seen = new Map<string, string>();
+  walkWork((full, st) => (seen.set(full, `${st.mtimeMs}:${st.size}`), true));
+  return seen;
+}
+
+/** Files in /work the command made or changed, as base64, within the caps. */
+export function changedFiles(before: Map<string, string>): { path: string; b64: string }[] {
   const out: { path: string; b64: string }[] = [];
   let total = 0;
-  const walk = (dir: string, depth: number) => {
-    let entries: fs.Dirent[];
-    try {
-      entries = fs.readdirSync(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const e of entries) {
-      if (out.length >= FILES_COUNT_CAP) return;
-      const full = path.join(dir, e.name);
-      if (e.isDirectory() && depth < 5 && !SKIPPED_DIRS.has(e.name)) walk(full, depth + 1);
-      if (!e.isFile()) continue;
-      const st = fs.statSync(full);
-      if (st.mtimeMs < since || st.size > FILE_CAP || total + st.size > FILES_TOTAL_CAP) continue;
-      total += st.size;
-      out.push({ path: path.relative(WORK, full).split(path.sep).join("/"), b64: fs.readFileSync(full).toString("base64") });
-    }
-  };
-  walk(WORK, 0);
+  walkWork((full, st) => {
+    if (before.get(full) === `${st.mtimeMs}:${st.size}` || st.size > FILE_CAP || total + st.size > FILES_TOTAL_CAP) return true;
+    total += st.size;
+    out.push({ path: path.relative(WORK, full).split(path.sep).join("/"), b64: fs.readFileSync(full).toString("base64") });
+    return out.length < FILES_COUNT_CAP;
+  });
   return out;
 }
