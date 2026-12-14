@@ -14,6 +14,8 @@ interface Job {
   id: string;
   command: string;
   timeout: number;
+  /** The user's saved files from earlier tasks (first command only), restored into /work before it runs. */
+  files?: { path: string; b64: string; mtime?: number }[];
 }
 
 const WORK = process.env.WORK_DIR || "/work";
@@ -75,7 +77,30 @@ export async function runSession(input: SessionInput): Promise<{ jobs: number; r
   }
 }
 
+const MAX_RESTORE_DEPTH = 6;
+
+/** Writes the user's saved files into /work with their old times, so they are not sent back as new. */
+export function restoreFiles(files: NonNullable<Job["files"]>, work = WORK): number {
+  let written = 0;
+  for (const f of files) {
+    const parts = String(f.path).split("/");
+    if (parts.length > MAX_RESTORE_DEPTH || parts.some((p) => !p || p === "." || p === "..")) continue;
+    const full = path.join(work, ...parts);
+    try {
+      fs.mkdirSync(path.dirname(full), { recursive: true });
+      fs.writeFileSync(full, Buffer.from(f.b64, "base64"));
+      const t = new Date(typeof f.mtime === "number" ? f.mtime : Date.now() - 60_000);
+      fs.utimesSync(full, t, t);
+      written++;
+    } catch (err) {
+      console.error(`could not restore ${f.path}: ${String(err)}`);
+    }
+  }
+  return written;
+}
+
 async function runJob(job: Job) {
+  if (job.files?.length) restoreFiles(job.files);
   const startedAt = Date.now();
   const { exitCode, output, timedOut, truncated } = await exec(job.command, Math.max(1, Math.min(job.timeout, 600)) * 1000);
   return { id: job.id, exit_code: exitCode, output, timed_out: timedOut, truncated, duration_ms: Date.now() - startedAt, files: changedFiles(startedAt - 1000) };
