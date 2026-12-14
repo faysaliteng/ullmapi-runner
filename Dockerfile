@@ -4,7 +4,7 @@ FROM node:22-bookworm-slim
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       ca-certificates curl wget jq openssl dnsutils whois netcat-openbsd iputils-ping \
-      python3 python3-requests python3-bs4 \
+      python3 python3-requests python3-bs4 python3-pip python3-venv git unzip \
       chromium fonts-liberation \
       nmap sqlmap whatweb \
  && rm -rf /var/lib/apt/lists/* /usr/share/doc/* /usr/share/man/*

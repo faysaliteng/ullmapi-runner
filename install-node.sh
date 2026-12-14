@@ -16,14 +16,18 @@ DEFAULT_SLOTS=$(( MEM_GB / 3 )); CORES=$(nproc)
 # Keeps a slot count set by hand in the env file on re-runs.
 SLOTS=${NODE_SLOTS:-$(sed -n 's/^NODE_SLOTS=//p' /etc/ullmapi-node.env 2>/dev/null || true)}
 SLOTS=${SLOTS:-$DEFAULT_SLOTS}
-# PROXY_MODE=on: tasks go out through free proxies from the pool. Keeps the current setting on re-runs.
+# PROXY_MODE=on: each task is offered a free proxy from the pool (PROXY_URL) that commands use only when
+# they ask for it; everything else goes direct. Keeps the current setting on re-runs.
 PROXY_MODE=${PROXY_MODE:-$(sed -n 's/^PROXY_MODE=//p' /etc/ullmapi-node.env 2>/dev/null || true)}
 [ "$PROXY_MODE" = on ] || PROXY_MODE=off
+# TASK_DISK_GB: most one task may write (its /work and the tools it installs). Keeps the current setting.
+DISK_GB=${TASK_DISK_GB:-$(sed -n 's/^TASK_DISK_GB=//p' /etc/ullmapi-node.env 2>/dev/null || true)}
+DISK_GB=${DISK_GB:-20}
 
 command -v apt-get >/dev/null || { echo "This installer supports Debian and Ubuntu."; exit 1; }
 echo "== packages"
 apt-get update -q
-DEBIAN_FRONTEND=noninteractive apt-get install -y -q git iptables ca-certificates curl xz-utils
+DEBIAN_FRONTEND=noninteractive apt-get install -y -q git iptables ca-certificates curl xz-utils e2fsprogs
 # On a Proxmox/KVM VM, the guest agent lets the host see the VM is alive (used by the Proxmox doctor).
 [ "$(systemd-detect-virt 2>/dev/null)" = kvm ] && DEBIAN_FRONTEND=noninteractive apt-get install -y -q qemu-guest-agent
 # Keep an existing Docker (docker-ce) as it is; docker.io would conflict with it.
@@ -70,6 +74,7 @@ ULLMAPI_URL=${ULLMAPI_URL:-https://ullmapi.online}
 NODE_TOKEN=$NODE_TOKEN
 NODE_SLOTS=$SLOTS
 PROXY_MODE=$PROXY_MODE
+TASK_DISK_GB=$DISK_GB
 ENV
 umask 022
 

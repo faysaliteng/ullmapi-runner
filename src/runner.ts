@@ -26,15 +26,20 @@ const FILES_TOTAL_CAP = 8_000_000;
 const IDLE_LIMIT_MS = 10 * 60_000;
 
 /**
- * The task's proxy (node.ts, from the free-proxy pool), for commands only: curl, wget, Python and
- * Chromium all read these variables. The runner's own polling never uses it, so a dead proxy
- * cannot end the session. Commands can `unset` them to go direct.
+ * The environment for commands. They go to the internet direct; a proxy the machine offers (PROXY_URL,
+ * node.ts) is used only by commands that ask for it. Tools install into HOME, which is on the task's own
+ * disk: pip install --user, npm install -g, or a binary in ~/bin.
  */
 export function commandEnv(): NodeJS.ProcessEnv {
-  const { TASK_PROXY: proxy, ...env } = process.env;
-  if (!proxy) return { ...env, HOME: "/tmp" };
-  const noProxy = "localhost,127.0.0.1";
-  return { ...env, HOME: "/tmp", http_proxy: proxy, https_proxy: proxy, HTTP_PROXY: proxy, HTTPS_PROXY: proxy, no_proxy: noProxy, NO_PROXY: noProxy };
+  const home = process.env.TASK_HOME || "/tmp";
+  return {
+    ...process.env,
+    HOME: home,
+    PATH: `${home}/bin:${home}/.local/bin:${home}/.npm-global/bin:${process.env.PATH || "/usr/local/bin:/usr/bin:/bin"}`,
+    NPM_CONFIG_PREFIX: `${home}/.npm-global`,
+    PIP_BREAK_SYSTEM_PACKAGES: "1",
+    GOPATH: `${home}/go`,
+  };
 }
 
 export async function runSession(input: SessionInput): Promise<{ jobs: number; reason: string }> {

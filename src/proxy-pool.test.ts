@@ -64,17 +64,20 @@ test("pickProxy returns null for an empty pool and a healthy proxy otherwise", (
   assert.equal(pickProxy(pool, () => 0.99), "1.1.1.1:80");
 });
 
-test("commandEnv gives commands the task's proxy but leaves the runner's own environment direct", async () => {
+test("commandEnv leaves commands direct, offers the proxy only as PROXY_URL, and installs tools into HOME", async () => {
   const { commandEnv } = await import("./runner.ts");
-  process.env.TASK_PROXY = "http://9.9.9.9:8080";
+  process.env.PROXY_URL = "http://9.9.9.9:8080";
+  process.env.TASK_HOME = "/home/task";
   try {
     const env = commandEnv();
-    for (const k of ["http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY"]) assert.equal(env[k], "http://9.9.9.9:8080");
-    assert.equal(env.TASK_PROXY, undefined);
-    assert.equal(env.HOME, "/tmp");
-    assert.equal(process.env.HTTPS_PROXY, undefined, "the runner's own fetch must not use the proxy");
+    for (const k of ["http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY"]) assert.equal(env[k], undefined, `${k} must not be set by default`);
+    assert.equal(env.PROXY_URL, "http://9.9.9.9:8080");
+    assert.equal(env.HOME, "/home/task");
+    assert.ok(env.PATH?.startsWith("/home/task/bin:/home/task/.local/bin:"));
+    assert.equal(env.NPM_CONFIG_PREFIX, "/home/task/.npm-global");
   } finally {
-    delete process.env.TASK_PROXY;
+    delete process.env.PROXY_URL;
+    delete process.env.TASK_HOME;
   }
-  assert.equal(commandEnv().HTTPS_PROXY, undefined, "no proxy set: commands go direct");
+  assert.equal(commandEnv().HOME, "/tmp", "no task disk: HOME stays in /tmp");
 });
