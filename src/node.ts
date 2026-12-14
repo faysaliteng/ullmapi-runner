@@ -85,6 +85,11 @@ async function removeLeftovers() {
   for (const id of left) await dropDisk(id);
 }
 
+// With lxcfs running (install-node.sh), free, top, uptime and /proc show the task's own limits, not the whole machine.
+const LXCFS_FILES = ["proc/cpuinfo", "proc/diskstats", "proc/loadavg", "proc/meminfo", "proc/stat", "proc/swaps", "proc/uptime", "sys/devices/system/cpu/online"];
+const lxcfsMounts = () =>
+  LXCFS_FILES.filter((f) => fs.existsSync(`/var/lib/lxcfs/${f}`)).flatMap((f) => ["-v", `/var/lib/lxcfs/${f}:/${f}:ro`]);
+
 async function launch(start: { url: string; run_id: string; token: string }) {
   if (!/^[a-z0-9]{8,40}$/.test(start.run_id) || running.has(start.run_id) || starting.has(start.run_id)) return;
   starting.add(start.run_id);
@@ -110,6 +115,7 @@ async function launch(start: { url: string; run_id: string; token: string }) {
       "--read-only", "--tmpfs", "/tmp:rw,nosuid,nodev,size=1g,mode=1777",
       "-v", `${disk}/work:/work`, "-v", `${disk}/home:/home/task`,
       "--memory", "1536m", "--memory-swap", "1536m", "--cpus", "1", "--pids-limit", "512",
+      ...lxcfsMounts(),
       "-e", "HOME=/tmp", "-e", "TASK_HOME=/home/task", "-e", `SESSION_JSON=${JSON.stringify(start)}`,
       // Offered, never applied: commands go direct unless they use it (runner.ts commandEnv).
       ...(proxy ? ["-e", `PROXY_URL=http://${proxy}`] : []),

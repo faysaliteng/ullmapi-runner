@@ -35,6 +35,11 @@ DEBIAN_FRONTEND=noninteractive apt-get install -y -q git iptables ca-certificate
 # Keep an existing Docker (docker-ce) as it is; docker.io would conflict with it.
 command -v docker >/dev/null || DEBIAN_FRONTEND=noninteractive apt-get install -y -q docker.io
 systemctl enable --now docker >/dev/null 2>&1 || true
+# lxcfs lets each task see its own CPU, memory and uptime (--enable-cfs: CPUs from its quota, -l: its own load average).
+DEBIAN_FRONTEND=noninteractive apt-get install -y -q lxcfs
+mkdir -p /etc/systemd/system/lxcfs.service.d
+printf '[Service]\nExecStart=\nExecStart=/usr/bin/lxcfs --enable-cfs -l /var/lib/lxcfs\n' > /etc/systemd/system/lxcfs.service.d/ullmapi.conf
+systemctl daemon-reload && systemctl enable lxcfs >/dev/null 2>&1 && systemctl restart lxcfs
 
 # Older Ubuntu/Debian ship Node 12-18; the runner needs 20+. A private copy leaves the system one alone.
 NODE_DIR=/opt/ullmapi-node
