@@ -8,8 +8,8 @@ const BASE = process.env.ULLMAPI_URL || "https://ullmapi.online";
 const TOKEN = process.env.NODE_TOKEN ?? "";
 const SLOTS = Math.max(1, Number(process.env.NODE_SLOTS || 4));
 const IMAGE = process.env.RUNNER_IMAGE || "ullmapi-runner";
-/** Longer than any task may run on the server, so the server always ends it first. */
-const MAX_TASK_MS = 65 * 60_000;
+/** Longer than any task may run on the server (24 h, agent-runs.ts), so the server always ends it first. */
+const MAX_TASK_MS = 25 * 60 * 60_000;
 const PREFIX = "ulln-";
 /** "on": each task's commands go out through a free proxy from the pool (proxy-harvest.ts), if it has one. */
 const PROXY_MODE = process.env.PROXY_MODE === "on";

@@ -41,10 +41,10 @@ if [ "$(journalctl -u ullmapi-node --since -5min -q --no-pager | grep -c 'poll f
   fix node-poll 3 systemctl restart ullmapi-node
 fi
 
-# A task container older than the longest task (65 min) is stuck.
+# A task container older than the longest task (25 h, node.ts) is stuck.
 for c in $(docker ps --filter name=^ulln- --format '{{.Names}}'); do
   started=$(date -d "$(docker inspect -f '{{.State.StartedAt}}' "$c")" +%s 2> /dev/null) || continue
-  [ $(($(date +%s) - started)) -gt 4200 ] && fix stuck-task 20 docker rm -f "$c"
+  [ $(($(date +%s) - started)) -gt 90600 ] && fix stuck-task 20 docker rm -f "$c"
 done
 
 # The proxy pool is saved at least every 10 minutes while the harvester runs.
