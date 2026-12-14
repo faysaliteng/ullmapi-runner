@@ -1,0 +1,126 @@
+// Asks ullmapi for commands, runs them in /work, sends back output and the files they made.
+// It only ever connects out, so it works where nothing can connect in (Render runs, home servers).
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+
+export interface SessionInput {
+  url: string;
+  run_id: string;
+  token: string;
+}
+
+interface Job {
+  id: string;
+  command: string;
+  timeout: number;
+}
+
+const WORK = process.env.WORK_DIR || "/work";
+const OUTPUT_CAP = 200_000;
+const FILE_CAP = 4_000_000;
+const FILES_TOTAL_CAP = 8_000_000;
+/** Ends the session if ullmapi stops sending work (the task was closed or the server went away). */
+const IDLE_LIMIT_MS = 10 * 60_000;
+
+export async function runSession(input: SessionInput): Promise<{ jobs: number; reason: string }> {
+  const base = new URL(input.url);
+  if (base.protocol !== "https:" && base.hostname !== "localhost" && base.hostname !== "127.0.0.1") throw new Error("url must be https");
+  const pollUrl = new URL("/api/runner/poll", base).toString();
+  fs.mkdirSync(WORK, { recursive: true });
+
+  let result: unknown = undefined;
+  let jobs = 0;
+  let idleSince = Date.now();
+  let failures = 0;
+  for (;;) {
+    let reply: { job?: Job; done?: boolean };
+    try {
+      const res = await fetch(pollUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${input.token}` },
+        body: JSON.stringify({ run_id: input.run_id, result }),
+        signal: AbortSignal.timeout(60_000),
+      });
+      if (res.status === 401 || res.status === 404) return { jobs, reason: `server said ${res.status}` };
+      if (!res.ok) throw new Error(`poll ${res.status}`);
+      reply = (await res.json()) as typeof reply;
+      result = undefined;
+      failures = 0;
+    } catch (err) {
+      if (++failures >= 10) return { jobs, reason: `server unreachable: ${String(err)}` };
+      await new Promise((r) => setTimeout(r, 3000));
+      continue;
+    }
+    if (reply.done) return { jobs, reason: "done" };
+    if (!reply.job) {
+      if (Date.now() - idleSince > IDLE_LIMIT_MS) return { jobs, reason: "idle" };
+      continue;
+    }
+    jobs++;
+    result = await runJob(reply.job);
+    idleSince = Date.now();
+  }
+}
+
+async function runJob(job: Job) {
+  const startedAt = Date.now();
+  const { exitCode, output, timedOut, truncated } = await exec(job.command, Math.max(1, Math.min(job.timeout, 600)) * 1000);
+  return { id: job.id, exit_code: exitCode, output, timed_out: timedOut, truncated, duration_ms: Date.now() - startedAt, files: changedFiles(startedAt - 1000) };
+}
+
+function exec(command: string, timeoutMs: number): Promise<{ exitCode: number; output: string; timedOut: boolean; truncated: boolean }> {
+  return new Promise((resolve) => {
+    const child = spawn("bash", ["-c", command], { cwd: WORK, detached: true, env: { ...process.env, HOME: "/tmp" } });
+    let output = "";
+    let truncated = false;
+    let timedOut = false;
+    const take = (d: Buffer) => {
+      if (output.length >= OUTPUT_CAP) return void (truncated = true);
+      output += d.toString();
+    };
+    child.stdout.on("data", take);
+    child.stderr.on("data", take);
+    const timer = setTimeout(() => {
+      timedOut = true;
+      try {
+        process.kill(-child.pid!, "SIGKILL"); // the whole process group, not just bash
+      } catch {
+        // already gone
+      }
+    }, timeoutMs);
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      resolve({ exitCode: code ?? -1, output: output.slice(0, OUTPUT_CAP), timedOut, truncated });
+    });
+    child.on("error", (err) => {
+      clearTimeout(timer);
+      resolve({ exitCode: -1, output: String(err), timedOut, truncated });
+    });
+  });
+}
+
+/** Files in /work written since the command started, as base64, within the size caps. */
+function changedFiles(since: number): { path: string; b64: string }[] {
+  const out: { path: string; b64: string }[] = [];
+  let total = 0;
+  const walk = (dir: string, depth: number) => {
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      const full = path.join(dir, e.name);
+      if (e.isDirectory() && depth < 5) walk(full, depth + 1);
+      if (!e.isFile()) continue;
+      const st = fs.statSync(full);
+      if (st.mtimeMs < since || st.size > FILE_CAP || total + st.size > FILES_TOTAL_CAP) continue;
+      total += st.size;
+      out.push({ path: path.relative(WORK, full).split(path.sep).join("/"), b64: fs.readFileSync(full).toString("base64") });
+    }
+  };
+  walk(WORK, 0);
+  return out;
+}

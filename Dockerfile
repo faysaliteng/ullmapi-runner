@@ -1,0 +1,18 @@
+# ullmapi Computer runner for Render Workflows: the same tools as the VPS sandbox, plus Node for the runner.
+# Render builds this from the repo (Dashboard: Language = Docker, Start Command = npm start).
+FROM node:22-bookworm-slim
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      ca-certificates curl wget jq openssl dnsutils whois netcat-openbsd iputils-ping \
+      python3 python3-requests python3-bs4 \
+      chromium fonts-liberation \
+      nmap sqlmap whatweb \
+ && rm -rf /var/lib/apt/lists/* /usr/share/doc/* /usr/share/man/*
+WORKDIR /app
+COPY package.json ./
+RUN npm install --omit=dev --no-audit --no-fund
+COPY src ./src
+RUN mkdir -p /work && chown node:node /work
+USER node
+ENV LANG=C.UTF-8 PYTHONDONTWRITEBYTECODE=1 WORK_DIR=/work
+CMD ["npm", "start"]

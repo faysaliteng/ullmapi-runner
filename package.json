@@ -1,0 +1,12 @@
+{
+  "name": "ullmapi-runner",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/main.ts"
+  },
+  "dependencies": {
+    "@renderinc/sdk": "^1.15.0",
+    "tsx": "^4.20.0"
+  }
+}
