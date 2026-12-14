@@ -22,6 +22,10 @@ const WORK = process.env.WORK_DIR || "/work";
 const OUTPUT_CAP = 200_000;
 const FILE_CAP = 4_000_000;
 const FILES_TOTAL_CAP = 8_000_000;
+/** Files sent back per command (the server keeps this many); the rest stay in /work. */
+const FILES_COUNT_CAP = 100;
+/** Folders of installed packages and repositories: not the user's results, and often thousands of files. */
+const SKIPPED_DIRS = new Set(["node_modules", ".git", "__pycache__", ".venv", "venv"]);
 /** Ends the session if ullmapi stops sending work (the task was closed or the server went away). */
 const IDLE_LIMIT_MS = 10 * 60_000;
 
@@ -62,6 +66,14 @@ export async function runSession(input: SessionInput): Promise<{ jobs: number; r
         signal: AbortSignal.timeout(60_000),
       });
       if (res.status === 401 || res.status === 404) return { jobs, reason: `server said ${res.status}` };
+      if ((res.status === 400 || res.status === 413) && result) {
+        // Sending the same result again would be refused again and end the task: send it without its files,
+        // and if even that is refused, give it up (the server then reports the command as failed).
+        const hasFiles = ((result as { files?: unknown[] }).files ?? []).length > 0;
+        console.error(`server refused the result (${res.status}); ${hasFiles ? "sending it without files" : "dropping it"}`);
+        result = hasFiles ? withoutFiles(result) : undefined;
+        continue;
+      }
       if (!res.ok) throw new Error(`poll ${res.status}`);
       reply = (await res.json()) as typeof reply;
       result = undefined;
@@ -80,6 +92,12 @@ export async function runSession(input: SessionInput): Promise<{ jobs: number; r
     result = await runJob(reply.job);
     idleSince = Date.now();
   }
+}
+
+/** A result the server refused, kept but with its files dropped and a note for the model. */
+export function withoutFiles(result: unknown): unknown {
+  const r = result as { output?: string; files?: unknown[] };
+  return { ...r, files: [], output: `${r.output ?? ""}\n[files made by this command were not sent back; they are still in /work]`.slice(0, 200_000) };
 }
 
 const MAX_RESTORE_DEPTH = 6;
@@ -154,8 +172,9 @@ function changedFiles(since: number): { path: string; b64: string }[] {
       return;
     }
     for (const e of entries) {
+      if (out.length >= FILES_COUNT_CAP) return;
       const full = path.join(dir, e.name);
-      if (e.isDirectory() && depth < 5) walk(full, depth + 1);
+      if (e.isDirectory() && depth < 5 && !SKIPPED_DIRS.has(e.name)) walk(full, depth + 1);
       if (!e.isFile()) continue;
       const st = fs.statSync(full);
       if (st.mtimeMs < since || st.size > FILE_CAP || total + st.size > FILES_TOTAL_CAP) continue;

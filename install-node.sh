@@ -4,6 +4,8 @@
 # Optional: NODE_SLOTS (tasks at once; default: one per 3 GB of RAM, at most one per CPU core).
 # Safe to run again to update.
 set -e
+# A strict umask (077 on hardened servers) would make the runner code unreadable inside task containers.
+umask 022
 trap '[ $? = 0 ] || echo "== Install stopped at an error (see above). Fix it and run the same command again."' EXIT
 [ "$(id -u)" = 0 ] || { echo "Run as root."; exit 1; }
 [ ${#NODE_TOKEN} -ge 32 ] || { echo "Set NODE_TOKEN (from the ullmapi server)."; exit 1; }
@@ -46,6 +48,7 @@ export PATH=$NODE_DIR/bin:$PATH
 
 echo "== runner code"
 if [ -d $DIR/.git ]; then git -C $DIR pull -q; else git clone -q $REPO $DIR; fi
+chmod -R a+rX $DIR
 cd $DIR && npm install --omit=dev --no-audit --no-fund -q
 docker build -q -t ullmapi-runner $DIR
 

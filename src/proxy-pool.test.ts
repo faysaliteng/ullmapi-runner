@@ -64,6 +64,14 @@ test("pickProxy returns null for an empty pool and a healthy proxy otherwise", (
   assert.equal(pickProxy(pool, () => 0.99), "1.1.1.1:80");
 });
 
+test("a result the server refused is sent again without its files, with a note for the model", async () => {
+  const { withoutFiles } = await import("./runner.ts");
+  const r = withoutFiles({ id: "j", output: "done", files: [{ path: "a", b64: "eA==" }] }) as { files: unknown[]; output: string; id: string };
+  assert.equal(r.id, "j");
+  assert.deepEqual(r.files, []);
+  assert.match(r.output, /^done\n\[files made by this command were not sent back/);
+});
+
 test("commandEnv leaves commands direct, offers the proxy only as PROXY_URL, and installs tools into HOME", async () => {
   const { commandEnv } = await import("./runner.ts");
   process.env.PROXY_URL = "http://9.9.9.9:8080";
