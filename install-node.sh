@@ -78,7 +78,7 @@ chmod 755 /usr/local/sbin/ullmapi-node-fw.sh
 
 umask 077
 cat > /etc/ullmapi-node.env <<ENV
-ULLMAPI_URL=${ULLMAPI_URL:-https://ullmapi.online}
+ULLMAPI_URL=${ULLMAPI_URL:-https://ullmapi.com}
 NODE_TOKEN=$NODE_TOKEN
 NODE_SLOTS=$SLOTS
 PROXY_MODE=$PROXY_MODE

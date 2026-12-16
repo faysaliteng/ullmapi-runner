@@ -5,7 +5,7 @@ import { execFile, spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import { pickProxy, readPool } from "./proxy-pool.ts";
 
-const BASE = process.env.ULLMAPI_URL || "https://ullmapi.online";
+const BASE = process.env.ULLMAPI_URL || "https://ullmapi.com";
 const TOKEN = process.env.NODE_TOKEN ?? "";
 const SLOTS = Math.max(1, Number(process.env.NODE_SLOTS || 4));
 const IMAGE = process.env.RUNNER_IMAGE || "ullmapi-runner";
