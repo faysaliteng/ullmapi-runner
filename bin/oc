@@ -40,7 +40,7 @@ cat >"$CONF/AGENTS.md" <<'MD'
   `akron-browser find '{"query":"Sign in"}'` to get element refs like e12, then
   `akron-browser click '{"ref":"e12"}'`, `akron-browser type '{"ref":"e5","text":"hi","submit":true}'`,
   `akron-browser form_input '{"ref":"e7","value":"x"}'`, `akron-browser screenshot '{}'`,
-  `akron-browser execute_javascript '{"code":"return document.title"}'`. Also read_text, press_key, scroll,
+  `akron-browser execute_javascript '{"code":"document.title"}'` (an expression, no return). Also read_text, press_key, scroll,
   hover, go_back, wait, list_tabs, switch_tab. Refs change after each page change: read again.
   Use it for pages that need a real browser (scripts, logins, forms); curl is faster for plain pages.
 MD
