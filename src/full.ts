@@ -8,9 +8,9 @@ import fs from "node:fs";
 export const FULL_PREFIX = "ullp-";
 const PERSIST_ROOT = "/var/lib/ullmapi-node/persist";
 /** Most one full computer may write (a sparse file: it only takes the space it uses). */
-const FULL_DISK_GB = Math.max(10, Number(process.env.FULL_DISK_GB || 150));
+const FULL_DISK_GB = Math.max(10, Number(process.env.FULL_DISK_GB || 100));
 const FULL_CPUS = process.env.FULL_CPUS || "8";
-const FULL_MEMORY = process.env.FULL_MEMORY || "12g";
+const FULL_MEMORY = process.env.FULL_MEMORY || "8g";
 const IMAGE = process.env.RUNNER_IMAGE || "ullmapi-runner";
 /** Only what apt, package installs and servers need; never NET_ADMIN, NET_RAW or SYS_ADMIN. */
 const CAPS = ["CHOWN", "DAC_OVERRIDE", "FOWNER", "FSETID", "SETUID", "SETGID", "KILL", "NET_BIND_SERVICE", "AUDIT_WRITE"];
