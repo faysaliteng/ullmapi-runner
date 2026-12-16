@@ -11,8 +11,8 @@ if [ -z "$ULLMAPI_KEY" ] || [ -z "$ULLMAPI_MODEL" ]; then
 fi
 CONF="$HOME/.config/opencode"
 mkdir -p "$CONF"
-EFFORT=${ULLMAPI_EFFORT:-medium}
-case "$EFFORT" in none|low|medium|high|max) ;; *) EFFORT=medium ;; esac
+EFFORT=${ULLMAPI_EFFORT:-high}
+case "$EFFORT" in none|low|medium|high|max) ;; *) EFFORT=high ;; esac
 if [ "$EFFORT" = none ]; then OPTS='{}'; else OPTS="{ \"reasoningEffort\": \"$EFFORT\" }"; fi
 cat >"$CONF/opencode.json" <<JSON
 {
