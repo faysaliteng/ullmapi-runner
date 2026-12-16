@@ -2,7 +2,8 @@
 # oc: the opencode coding agent on this computer, using this task's model through ullmapi, billed to the user.
 #   oc "<what to build or fix>"        a new coding session in the current folder
 #   oc -c "<follow-up>"                continue the last session in this folder
-# Everything after the options is the request. Works only inside a Computer task (it gets the model key).
+# Everything is allowed without asking (this computer is the user's own sandbox). It can also drive the
+# real browser (akron-browser). Works only inside a Computer task, which gives it the model key.
 set -e
 if [ -z "$ULLMAPI_KEY" ] || [ -z "$ULLMAPI_MODEL" ]; then
   echo "oc: this command works only inside a Computer task." >&2
@@ -10,6 +11,9 @@ if [ -z "$ULLMAPI_KEY" ] || [ -z "$ULLMAPI_MODEL" ]; then
 fi
 CONF="$HOME/.config/opencode"
 mkdir -p "$CONF"
+EFFORT=${ULLMAPI_EFFORT:-medium}
+case "$EFFORT" in none|low|medium|high|max) ;; *) EFFORT=medium ;; esac
+if [ "$EFFORT" = none ]; then OPTS='{}'; else OPTS="{ \"reasoningEffort\": \"$EFFORT\" }"; fi
 cat >"$CONF/opencode.json" <<JSON
 {
   "\$schema": "https://opencode.ai/config.json",
@@ -18,12 +22,26 @@ cat >"$CONF/opencode.json" <<JSON
       "npm": "@ai-sdk/openai-compatible",
       "name": "ullmapi",
       "options": { "baseURL": "${ULLMAPI_BASE_URL:-https://ullmapi.com/v1}", "apiKey": "{env:ULLMAPI_KEY}" },
-      "models": { "$ULLMAPI_MODEL": { "name": "$ULLMAPI_MODEL" } }
+      "models": { "$ULLMAPI_MODEL": { "name": "$ULLMAPI_MODEL", "options": $OPTS } }
     }
   },
   "model": "ullmapi/$ULLMAPI_MODEL",
+  "permission": { "edit": "allow", "bash": "allow", "webfetch": "allow", "external_directory": "allow", "doom_loop": "allow" },
   "autoupdate": false,
   "share": "disabled"
 }
 JSON
+cat >"$CONF/AGENTS.md" <<'MD'
+# This computer
+- You may do anything here without asking: install with apt-get or pip or npm, run servers, change any file.
+- Keep programs that must stay running in svc: `svc add <name> '<command>'`, `svc ls`, `svc logs <name>`.
+- A real Chrome browser is available as the `akron-browser` command (it keeps tabs and logins for the task):
+  `akron-browser navigate '{"url":"https://example.com"}'`, then `akron-browser read_page '{}'` or
+  `akron-browser find '{"query":"Sign in"}'` to get element refs like e12, then
+  `akron-browser click '{"ref":"e12"}'`, `akron-browser type '{"ref":"e5","text":"hi","submit":true}'`,
+  `akron-browser form_input '{"ref":"e7","value":"x"}'`, `akron-browser screenshot '{}'`,
+  `akron-browser execute_javascript '{"code":"return document.title"}'`. Also read_text, press_key, scroll,
+  hover, go_back, wait, list_tabs, switch_tab. Refs change after each page change: read again.
+  Use it for pages that need a real browser (scripts, logins, forms); curl is faster for plain pages.
+MD
 exec opencode run --auto -m "ullmapi/$ULLMAPI_MODEL" "$@" </dev/null
