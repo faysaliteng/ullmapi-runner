@@ -20,6 +20,9 @@ interface Job {
   env?: Record<string, string>;
 }
 
+/** Failed polls in a row (3 s apart, plus each one's own wait) before the session gives up: about 5 minutes. */
+const MAX_POLL_FAILURES = 60;
+
 /** Full computers (full.ts) let one command run up to an hour; task containers 10 minutes. */
 const MAX_JOB_S = process.env.FULL_COMPUTER === "1" ? 3600 : 600;
 
@@ -89,7 +92,9 @@ export async function runSession(input: SessionInput): Promise<{ jobs: number; r
       result = undefined;
       failures = 0;
     } catch (err) {
-      if (++failures >= 10) return { jobs, reason: `server unreachable: ${String(err)}` };
+      // DNS or the connection can drop for a few minutes; the server waits that long for a command to be taken.
+      const cause = err instanceof Error && err.cause ? ` (${String((err.cause as { code?: string }).code ?? err.cause)})` : "";
+      if (++failures >= MAX_POLL_FAILURES) return { jobs, reason: `server unreachable: ${String(err)}${cause}` };
       await new Promise((r) => setTimeout(r, 3000));
       continue;
     }
