@@ -1,0 +1,35 @@
+#!/bin/sh
+# svc: keeps programs running on a full computer, also after it restarts.
+#   svc add <name> '<command>'   save it and start it now (and at every start)
+#   svc stop <name> | svc start <name> | svc rm <name> | svc ls | svc logs <name>
+# Output goes to /root/logs/<name>.log. Saved in /root/services, which stays until the user deletes it.
+D=/root/services
+L=/root/logs
+mkdir -p "$D" "$L"
+usage() { sed -n '2,5p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+valid() { echo "$1" | grep -Eq '^[a-z0-9][a-z0-9_-]{0,39}$' || { echo "svc: name must be a-z, 0-9, - or _" >&2; exit 2; }; }
+pid_of() { cat "$D/.$1.pid" 2>/dev/null; }
+alive() { p=$(pid_of "$1"); [ -n "$p" ] && kill -0 "$p" 2>/dev/null; }
+start() {
+  alive "$1" && { echo "$1 is already running (pid $(pid_of "$1"))"; return 0; }
+  # setsid: its own process group, so ending the task that started it never stops it.
+  setsid nohup sh -c "$(cat "$D/$1")" >>"$L/$1.log" 2>&1 </dev/null &
+  echo $! >"$D/.$1.pid"
+  echo "$1 started (pid $!), log: $L/$1.log"
+}
+stop() {
+  p=$(pid_of "$1")
+  [ -n "$p" ] && kill -TERM -- "-$p" 2>/dev/null
+  rm -f "$D/.$1.pid"
+  echo "$1 stopped"
+}
+case "$1" in
+  add) [ -n "$2" ] && [ -n "$3" ] || usage; valid "$2"; printf '%s\n' "$3" >"$D/$2"; stop "$2" >/dev/null; start "$2" ;;
+  start) valid "$2"; [ -f "$D/$2" ] || { echo "no service $2" >&2; exit 1; }; start "$2" ;;
+  stop) valid "$2"; stop "$2" ;;
+  rm) valid "$2"; stop "$2"; rm -f "$D/$2" ;;
+  logs) valid "$2"; tail -n "${3:-50}" "$L/$2.log" ;;
+  ls) for f in "$D"/*; do [ -f "$f" ] || continue; n=$(basename "$f"); if alive "$n"; then s=running; else s=stopped; fi; echo "$n  $s  $(cat "$f")"; done ;;
+  boot) rm -f "$D"/.*.pid; for f in "$D"/*; do [ -f "$f" ] && start "$(basename "$f")"; done; true ;;
+  *) usage ;;
+esac

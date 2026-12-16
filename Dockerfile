@@ -15,6 +15,10 @@ RUN git init -q /opt/akron \
  && git -C /opt/akron checkout -q FETCH_HEAD && rm -rf /opt/akron/.git \
  && printf '#!/bin/sh\nexec /app/node_modules/.bin/tsx /app/src/browser.ts "$@"\n' > /usr/local/bin/akron-browser \
  && chmod 755 /usr/local/bin/akron-browser
+# opencode, the coding agent `oc` runs (bin/oc), pinned; svc keeps hosted programs running on full computers.
+RUN npm install -g --no-audit --no-fund opencode-ai@1.19.6 && npm cache clean --force
+COPY bin/svc bin/oc /usr/local/bin/
+RUN chmod 755 /usr/local/bin/svc /usr/local/bin/oc
 WORKDIR /app
 COPY package.json ./
 RUN npm install --omit=dev --no-audit --no-fund

@@ -25,6 +25,7 @@ PROXY_MODE=${PROXY_MODE:-$(sed -n 's/^PROXY_MODE=//p' /etc/ullmapi-node.env 2>/d
 # TASK_DISK_GB: most one task may write (its /work and the tools it installs). Keeps the current setting.
 DISK_GB=${TASK_DISK_GB:-$(sed -n 's/^TASK_DISK_GB=//p' /etc/ullmapi-node.env 2>/dev/null || true)}
 DISK_GB=${DISK_GB:-20}
+APPS_TUNNEL=${APPS_TUNNEL:-$(sed -n 's/^APPS_TUNNEL=//p' /etc/ullmapi-node.env 2>/dev/null || true)}
 
 command -v apt-get >/dev/null || { echo "This installer supports Debian and Ubuntu."; exit 1; }
 echo "== packages"
@@ -73,6 +74,8 @@ for NET in 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 100.64.0.0/10 
 done
 # Outgoing mail would get this connection's IP blocklisted.
 add DOCKER-USER -i $IF -p tcp -m multiport --dports 25,465,587 -j DROP
+# Replies to connections this machine opened (the site router, apps.ts) only; inserted above the drop.
+add INPUT -i $IF -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
 FW
 chmod 755 /usr/local/sbin/ullmapi-node-fw.sh
 
@@ -83,6 +86,7 @@ NODE_TOKEN=$NODE_TOKEN
 NODE_SLOTS=$SLOTS
 PROXY_MODE=$PROXY_MODE
 TASK_DISK_GB=$DISK_GB
+APPS_TUNNEL=${APPS_TUNNEL:-}
 ENV
 umask 022
 
@@ -154,7 +158,30 @@ AccuracySec=15s
 [Install]
 WantedBy=timers.target
 UNIT
+# Our own nodes only (APPS_TUNNEL=user@server): sites on full computers reach the internet through a reverse
+# SSH tunnel to the ullmapi server, which nginx forwards *.apps.ullmapi.com to. It only connects out.
+if [ -n "${APPS_TUNNEL:-}" ]; then
+  KEY=/etc/ullmapi-node-apps-key
+  [ -f $KEY ] || ssh-keygen -q -t ed25519 -N "" -C ullmapi-apps-tunnel -f $KEY
+  cat > /etc/systemd/system/ullmapi-apps-tunnel.service <<UNIT
+[Unit]
+Description=ullmapi sites tunnel (server 127.0.0.1:18780 -> this node's site router)
+After=network-online.target ullmapi-node.service
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/usr/bin/ssh -N -i $KEY -o BatchMode=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes -o StrictHostKeyChecking=accept-new -R 127.0.0.1:18780:127.0.0.1:8780 $APPS_TUNNEL
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+  echo "== sites tunnel key (allow it on the server for $APPS_TUNNEL): $(cat $KEY.pub)"
+fi
 systemctl daemon-reload
+[ -n "${APPS_TUNNEL:-}" ] && systemctl enable -q --now ullmapi-apps-tunnel
 systemctl enable -q --now ullmapi-doctor.timer
 if [ "$PROXY_MODE" = on ]; then
   systemctl enable -q ullmapi-proxies

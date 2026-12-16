@@ -16,6 +16,16 @@ interface Job {
   timeout: number;
   /** The user's saved files from earlier tasks (first command only), restored into /work before it runs. */
   files?: { path: string; b64: string; mtime?: number }[];
+  /** Extra settings for this command only (the model key for `oc`); never shown in the command. */
+  env?: Record<string, string>;
+}
+
+/** Full computers (full.ts) let one command run up to an hour; task containers 10 minutes. */
+const MAX_JOB_S = process.env.FULL_COMPUTER === "1" ? 3600 : 600;
+
+/** Only ULLMAPI_* settings may come from the server, so a job can never change PATH or HOME. */
+export function jobEnv(env: Job["env"]): Record<string, string> {
+  return Object.fromEntries(Object.entries(env ?? {}).filter(([k, v]) => /^ULLMAPI_[A-Z_]{1,40}$/.test(k) && typeof v === "string"));
 }
 
 const WORK = process.env.WORK_DIR || "/work";
@@ -126,13 +136,13 @@ async function runJob(job: Job) {
   if (job.files?.length) restoreFiles(job.files);
   const before = snapshot();
   const startedAt = Date.now();
-  const { exitCode, output, timedOut, truncated } = await exec(job.command, Math.max(1, Math.min(job.timeout, 600)) * 1000);
+  const { exitCode, output, timedOut, truncated } = await exec(job.command, Math.max(1, Math.min(job.timeout, MAX_JOB_S)) * 1000, jobEnv(job.env));
   return { id: job.id, exit_code: exitCode, output, timed_out: timedOut, truncated, duration_ms: Date.now() - startedAt, files: changedFiles(before) };
 }
 
-function exec(command: string, timeoutMs: number): Promise<{ exitCode: number; output: string; timedOut: boolean; truncated: boolean }> {
+function exec(command: string, timeoutMs: number, extraEnv: Record<string, string> = {}): Promise<{ exitCode: number; output: string; timedOut: boolean; truncated: boolean }> {
   return new Promise((resolve) => {
-    const child = spawn("bash", ["-c", command], { cwd: WORK, detached: true, env: commandEnv() });
+    const child = spawn("bash", ["-c", command], { cwd: WORK, detached: true, env: { ...commandEnv(), ...extraEnv } });
     let output = "";
     let truncated = false;
     let timedOut = false;

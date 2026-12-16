@@ -1,0 +1,29 @@
+#!/bin/sh
+# oc: the opencode coding agent on this computer, using this task's model through ullmapi, billed to the user.
+#   oc "<what to build or fix>"        a new coding session in the current folder
+#   oc -c "<follow-up>"                continue the last session in this folder
+# Everything after the options is the request. Works only inside a Computer task (it gets the model key).
+set -e
+if [ -z "$ULLMAPI_KEY" ] || [ -z "$ULLMAPI_MODEL" ]; then
+  echo "oc: this command works only inside a Computer task." >&2
+  exit 2
+fi
+CONF="$HOME/.config/opencode"
+mkdir -p "$CONF"
+cat >"$CONF/opencode.json" <<JSON
+{
+  "\$schema": "https://opencode.ai/config.json",
+  "provider": {
+    "ullmapi": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "ullmapi",
+      "options": { "baseURL": "${ULLMAPI_BASE_URL:-https://ullmapi.com/v1}", "apiKey": "{env:ULLMAPI_KEY}" },
+      "models": { "$ULLMAPI_MODEL": { "name": "$ULLMAPI_MODEL" } }
+    }
+  },
+  "model": "ullmapi/$ULLMAPI_MODEL",
+  "autoupdate": false,
+  "share": "disabled"
+}
+JSON
+exec opencode run --auto -m "ullmapi/$ULLMAPI_MODEL" "$@" </dev/null

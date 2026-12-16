@@ -3,7 +3,19 @@
 // install script firewalls to internet-only. Runs as a systemd service (see install-node.sh).
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
+import { setApps, startAppRouter } from "./apps.ts";
+import { ensureFull, startAllFull, validOwner, wipeFull } from "./full.ts";
 import { pickProxy, readPool } from "./proxy-pool.ts";
+
+/** A task to start. "full": in the user's own always-on computer (full.ts). wipe: delete that computer. */
+interface Start {
+  url: string;
+  run_id: string;
+  token: string;
+  profile?: "full";
+  owner?: string;
+  wipe?: string;
+}
 
 const BASE = process.env.ULLMAPI_URL || "https://ullmapi.com";
 const TOKEN = process.env.NODE_TOKEN ?? "";
@@ -90,8 +102,35 @@ const LXCFS_FILES = ["proc/cpuinfo", "proc/diskstats", "proc/loadavg", "proc/mem
 const lxcfsMounts = () =>
   LXCFS_FILES.filter((f) => fs.existsSync(`/var/lib/lxcfs/${f}`)).flatMap((f) => ["-v", `/var/lib/lxcfs/${f}:/${f}:ro`]);
 
-async function launch(start: { url: string; run_id: string; token: string }) {
-  if (!/^[a-z0-9]{8,40}$/.test(start.run_id) || running.has(start.run_id) || starting.has(start.run_id)) return;
+/** Tasks in full computers: they have their own CPU and memory, so they take no slot. */
+const fullRunning = new Map<string, ChildProcess>();
+
+/** A task in the user's full computer: its session runs inside it, so what the task starts keeps running. */
+async function launchFull(start: Start, owner: string) {
+  if (fullRunning.has(start.run_id)) return;
+  let name: string;
+  try {
+    name = await ensureFull(owner);
+  } catch (err) {
+    console.error(`task ${start.run_id}: full computer ${owner} did not start:`, err);
+    return;
+  }
+  const session = { url: start.url, run_id: start.run_id, token: start.token };
+  const child = spawn("docker", ["exec", "-w", "/app", "-e", `SESSION_JSON=${JSON.stringify(session)}`, name, "node_modules/.bin/tsx", "src/session.ts"], {
+    stdio: ["ignore", "inherit", "inherit"],
+  });
+  fullRunning.set(start.run_id, child);
+  child.on("close", () => fullRunning.delete(start.run_id));
+  console.log(`started ${start.run_id} in full computer ${owner}`);
+}
+
+async function launch(start: Start) {
+  if (!/^[a-z0-9]{8,40}$/.test(start.run_id)) return;
+  if (start.profile === "full") {
+    if (validOwner(start.owner)) await launchFull(start, start.owner);
+    return;
+  }
+  if (running.has(start.run_id) || starting.has(start.run_id)) return;
   starting.add(start.run_id);
   let disk: string;
   try {
@@ -137,6 +176,8 @@ async function launch(start: { url: string; run_id: string; token: string }) {
 
 async function main() {
   await removeLeftovers();
+  await startAllFull();
+  startAppRouter();
   console.log(`node up: ${SLOTS} slots, server ${BASE}`);
   let failures = 0;
   for (;;) {
@@ -153,8 +194,12 @@ async function main() {
         continue;
       }
       if (!res.ok) throw new Error(`node poll ${res.status}`);
-      const { start = [] } = (await res.json()) as { start?: { url: string; run_id: string; token: string }[] };
-      for (const s of start) void launch(s);
+      const { start = [], apps } = (await res.json()) as { start?: Start[]; apps?: unknown };
+      setApps(apps);
+      for (const s of start) {
+        if (validOwner(s.wipe)) void wipeFull(s.wipe).catch((err: unknown) => console.error(`could not delete full computer ${s.wipe}:`, err));
+        else void launch(s);
+      }
       failures = 0;
     } catch (err) {
       failures++;
