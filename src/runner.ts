@@ -24,7 +24,7 @@ interface Job {
 const MAX_POLL_FAILURES = 60;
 
 /** Full computers (full.ts) let one command run up to an hour; task containers 10 minutes. */
-const MAX_JOB_S = process.env.FULL_COMPUTER === "1" ? 3600 : 600;
+const MAX_JOB_S = process.env.FULL_COMPUTER === "1" ? 3600 : 1800;
 
 /** Only ULLMAPI_* settings may come from the server, so a job can never change PATH or HOME. */
 export function jobEnv(env: Job["env"]): Record<string, string> {

@@ -44,4 +44,10 @@ cat >"$CONF/AGENTS.md" <<'MD'
   hover, go_back, wait, list_tabs, switch_tab. Refs change after each page change: read again.
   Use it for pages that need a real browser (scripts, logins, forms); curl is faster for plain pages.
 MD
+if [ "$(id -u)" != 0 ]; then
+  cat >>"$CONF/AGENTS.md" <<'MD'
+- This is a shared task computer, not a full one: you are not root, so apt-get and svc are not available. Install with
+  pip install --user, npm install -g, or download a binary into ~/bin. Only /work is kept after the task ends.
+MD
+fi
 exec opencode run --auto -m "ullmapi/$ULLMAPI_MODEL" "$@" </dev/null
